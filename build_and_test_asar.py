@@ -13,7 +13,11 @@ sys.stdout.reconfigure(encoding="utf-8")
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 ZCODE_RESOURCES = r"C:\Program Files\ZCode\resources"
 ORIG_ASAR = (
-    os.path.join(ZCODE_RESOURCES, "app.asar.orig.v400")
+    os.path.join(ZCODE_RESOURCES, "app.asar.orig.v412")
+    if os.path.exists(os.path.join(ZCODE_RESOURCES, "app.asar.orig.v412"))
+    else os.path.join(BASE_DIR, "app.asar.orig.v412")
+    if os.path.exists(os.path.join(BASE_DIR, "app.asar.orig.v412"))
+    else os.path.join(ZCODE_RESOURCES, "app.asar.orig.v400")
     if os.path.exists(os.path.join(ZCODE_RESOURCES, "app.asar.orig.v400"))
     else os.path.join(BASE_DIR, "app.asar.orig.v400")
     if os.path.exists(os.path.join(BASE_DIR, "app.asar.orig.v400"))
@@ -214,6 +218,18 @@ def patch_intl(js_content, tr_dict):
             en_var = m_patched.group(3)
             new_val = f'{var_map}={{"zh-CN":{zh_var},"en-US":Object.assign({{}},{en_var},{tr_json})}}'
             return js_content[:m_patched.start()] + new_val + js_content[m_patched.end():]
+
+    # v4.1.2+ native tr-TR support inside locale map
+    m_native_tr = re.search(r'"tr-TR":\{\.\.\.(\w+),\.\.\.(\w+)\}', js_content)
+    if m_native_tr:
+        base_v = m_native_tr.group(1)
+        tr_v = m_native_tr.group(2)
+        js_content = js_content[:m_native_tr.start()] + f'"tr-TR":Object.assign({{}},{base_v},{tr_v},{tr_json})' + js_content[m_native_tr.end():]
+        m_en = re.search(r'(\w+)=\{"zh-CN":(\w+),"en-US":(\w+),', js_content)
+        if m_en:
+            var_map, zh_var, en_var = m_en.group(1), m_en.group(2), m_en.group(3)
+            js_content = js_content[:m_en.start()] + f'{var_map}={{"zh-CN":{zh_var},"en-US":Object.assign({{}},{en_var},{tr_json}),' + js_content[m_en.end():]
+        return js_content
 
     # Match both multi-lang (v3.18.0+) and standard dual-lang (v3.17.2-)
     m = re.search(r'(\w+)=\{"zh-CN":(\w+),"en-US":(\w+)([,}])', js_content)
@@ -422,6 +438,39 @@ function _trTemplateText(txt){{if(!txt||typeof txt!=="string")return txt;let t=t
     js_content = js_content.replace(target_o3, repl_o3, 1)
 
     # 4.9 Model ve Sağlayıcı Hata Mesajları Yaması
+    # v4.1.2+ M0t Hata Fonksiyonu
+    target_M0t_v412 = 'function M0t(e,t,n=`local`){let r=oo(e);if(r)return Yj({fallback:e.message,reasonCode:r,formatMessage:t.formatMessage});if(A0t(e))return t.formatMessage({id:n===`remote`?`chat.error.remoteNoAvailableModel`:`chat.error.noAvailableModel`});if(e.code===`CLAUDE_UNKNOWN_COMMAND`){let n=j0t(e.message);return n?n.args?t.formatMessage({id:`zcode.error.CLAUDE_UNKNOWN_COMMAND_WITH_ARGS`},{command:n.command,args:n.args}):t.formatMessage({id:`zcode.error.CLAUDE_UNKNOWN_COMMAND`},{command:n.command}):e.message}let i=xO(e);if(i)return t.formatMessage({id:i});let a=mtt(bO(e.code,e.message)??Ttt(e.code,e.message)??e.code);return a?t.formatMessage({id:a}):Ett(e.message)?t.formatMessage({id:`zcode.error.modelSuspiciousEmpty`}):k0t(e)?t.formatMessage({id:`zcode.error.ZCODE_RUNTIME_MODEL_UNAVAILABLE`}):e.code&&E0t.has(e.code)?t.formatMessage({id:`zcode.error.${e.code}`}):e.message}'
+    repl_M0t_v412 = 'function M0t(e,t,n=`local`){let _inner=function(){let r=oo(e);if(r)return Yj({fallback:e.message,reasonCode:r,formatMessage:t.formatMessage});if(A0t(e))return t.formatMessage({id:n===`remote`?`chat.error.remoteNoAvailableModel`:`chat.error.noAvailableModel`});if(e.code===`CLAUDE_UNKNOWN_COMMAND`){let n=j0t(e.message);return n?n.args?t.formatMessage({id:`zcode.error.CLAUDE_UNKNOWN_COMMAND_WITH_ARGS`},{command:n.command,args:n.args}):t.formatMessage({id:`zcode.error.CLAUDE_UNKNOWN_COMMAND`},{command:n.command}):e.message}let i=xO(e);if(i)return t.formatMessage({id:i});let a=mtt(bO(e.code,e.message)??Ttt(e.code,e.message)??e.code);return a?t.formatMessage({id:a}):Ett(e.message)?t.formatMessage({id:`zcode.error.modelSuspiciousEmpty`}):k0t(e)?t.formatMessage({id:`zcode.error.ZCODE_RUNTIME_MODEL_UNAVAILABLE`}):e.code&&E0t.has(e.code)?t.formatMessage({id:`zcode.error.${e.code}`}):e.message}();return typeof _trErrorMessage===`function`?_trErrorMessage(_inner):_inner}'
+    if target_M0t_v412 in js_content:
+        js_content = js_content.replace(target_M0t_v412, repl_M0t_v412, 1)
+        print("    [+] M0t (v4.1.2+) hata kancası başarıyla uygulandı!")
+
+    # v4.1.2+ X6 Otomasyon Şablonu ve Ajan Tanım Fonksiyonu
+    target_X6 = 'function X6(e,t){let n=t?.startsWith(`zh`)??!1,r=n?e.cn:e.en,i=n?e.en:e.cn;return r?.trim()||i?.trim()||``}'
+    repl_X6 = '''function X6(e,t){let d=(typeof _trAgentDesc===`function`)?_trAgentDesc(e):` `;if(d&&d!==e.description)return d;let n=t?.startsWith(`zh`)??!1,r=n?e.cn:e.en,i=n?e.en:e.cn;let res=r?.trim()||i?.trim()||(typeof e===`string`?e.trim():``)||``;if(typeof res===`string`&&res){let s=res.toLowerCase();if(s.includes(`summarize commits`)||s.includes(`previous workday`)||s.includes(`stand-up-ready`)||s.includes(`standup-ready`))return `Önceki iş gününden bu yana commit'leri, modül değişikliklerini, CI durumunu ve takip edilecekleri özetleyin; engelleri ve sonraki adımları içeren en fazla beş maddelik toplantı özeti hazırlayın.`;if(s.includes(`inspect code changes`)||s.includes(`last 24 hours`)||s.includes(`authorization bypasses`)||s.includes(`runtime failures`))return `Son 24 saatteki kod değişikliklerini çalışma zamanı hataları, veri kaybı, yetkilendirme açıkları, kaynak sızıntıları veya eksik geri alma senaryoları açısından inceleyin.`;if(s.includes(`organize prs`)||s.includes(`merged this week`)||s.includes(`breaking changes`))return `Bu hafta birleştirilen PR ve commit'leri Özellikler, Düzeltmeler, Deneyim ve Mühendislik iyileştirmeleri olarak düzenleyin; kritik değişiklikleri ve kalan takip maddelerini vurgulayın.`;if(s.includes(`compare code`)||s.includes(`documentation changes`)||s.includes(`last seven days`)||s.includes(`public interfaces`))return `Son yedi günün kod, yapılandırma, API ve dokümantasyon değişikliklerini karşılaştırın. Genel arayüzlerin veya sistem davranışının belgelenmeden değiştiği durumları tespit edin.`;if(s.includes(`daily standup`)||s.includes(`standup summary`))return `Sabah Geliştirici Özeti`;if(s.includes(`risk scan`))return `Risk Taraması`;if(s.includes(`release summary`))return `Sürüm Özeti`;if(s.includes(`docs sync`)||s.includes(`sync check`))return `Belge Senkronizasyon Kontrolü`}if(typeof _trTemplateText===`function`)return _trTemplateText(res);return res}'''
+    if target_X6 in js_content:
+        js_content = js_content.replace(target_X6, repl_X6, 1)
+        print("    [+] X6 (v4.1.2+) otomasyon ve ajan tanım kancası başarıyla uygulandı!")
+
+    # v4.1.2+ Kk, qk, Jk Eklenti Başlık ve Açıklamaları
+    target_Kk_v412 = 'function Kk(e,t){return ei(e,t)}'
+    repl_Kk_v412 = 'function Kk(e,t){let raw=ei(e,t);let id=(e&&(e.id||e.name||e.pluginId))||"";if(typeof _trPluginName==="function")return _trPluginName(id,raw);return raw}'
+    if target_Kk_v412 in js_content:
+        js_content = js_content.replace(target_Kk_v412, repl_Kk_v412, 1)
+        print("    [+] Kk (v4.1.2+) eklenti başlık kancası uygulandı!")
+
+    target_qk_v412 = 'function qk(e,t){return Gr(t,e.summary?.description??e.info?.description??e.installedMeta?.description,e.listing?.descriptionI18n)}'
+    repl_qk_v412 = 'function qk(e,t){let raw=Gr(t,e.summary?.description??e.info?.description??e.installedMeta?.description,e.listing?.descriptionI18n)??(e&&e.description)??"";let id=(e&&(e.id||e.name||e.pluginId))||"";if(typeof _trPluginDesc==="function")return _trPluginDesc(id,raw);return raw}'
+    if target_qk_v412 in js_content:
+        js_content = js_content.replace(target_qk_v412, repl_qk_v412, 1)
+        print("    [+] qk (v4.1.2+) eklenti açıklama kancası uygulandı!")
+
+    target_Jk_v412 = 'function Jk(e,t,n){let r=t?.id===e.id?t:void 0;return{name:ei(r??e,n),description:r?qk(r,n):e.description}}'
+    repl_Jk_v412 = 'function Jk(e,t,n){let r=t?.id===e.id?t:void 0;let res={name:ei(r??e,n),description:r?qk(r,n):e.description};let pid=(e&&e.id)||(r&&r.id)||(e&&e.name)||"";if(typeof _trPluginName==="function")res.name=_trPluginName(pid,res.name);if(typeof _trPluginDesc==="function")res.description=_trPluginDesc(pid,res.description);return res}'
+    if target_Jk_v412 in js_content:
+        js_content = js_content.replace(target_Jk_v412, repl_Jk_v412, 1)
+        print("    [+] Jk (v4.1.2+) eklenti birleşim kancası uygulandı!")
+
     # v4.0.0+ r0t Hata Fonksiyonu
     target_r0t_v400 = 'function r0t(e,t,n=`local`){let r=fo(e);if(r)return aM({fallback:e.message,reasonCode:r,formatMessage:t.formatMessage});if(t0t(e))return t.formatMessage({id:n===`remote`?`chat.error.remoteNoAvailableModel`:`chat.error.noAvailableModel`});if(e.code===`CLAUDE_UNKNOWN_COMMAND`){let n=n0t(e.message);return n?n.args?t.formatMessage({id:`zcode.error.CLAUDE_UNKNOWN_COMMAND_WITH_ARGS`},{command:n.command,args:n.args}):t.formatMessage({id:`zcode.error.CLAUDE_UNKNOWN_COMMAND`},{command:n.command}):e.message}let i=OO(e);if(i)return t.formatMessage({id:i});let a=ktt(DO(e.code,e.message)??Btt(e.code,e.message)??e.code);return a?t.formatMessage({id:a}):Vtt(e.message)?t.formatMessage({id:`zcode.error.modelSuspiciousEmpty`}):e0t(e)?t.formatMessage({id:`zcode.error.ZCODE_RUNTIME_MODEL_UNAVAILABLE`}):e.code&&Z1t.has(e.code)?t.formatMessage({id:`zcode.error.${e.code}`}):e.message}'
     repl_r0t_v400 = 'function r0t(e,t,n=`local`){let _inner=function(){let r=fo(e);if(r)return aM({fallback:e.message,reasonCode:r,formatMessage:t.formatMessage});if(t0t(e))return t.formatMessage({id:n===`remote`?`chat.error.remoteNoAvailableModel`:`chat.error.noAvailableModel`});if(e.code===`CLAUDE_UNKNOWN_COMMAND`){let n=n0t(e.message);return n?n.args?t.formatMessage({id:`zcode.error.CLAUDE_UNKNOWN_COMMAND_WITH_ARGS`},{command:n.command,args:n.args}):t.formatMessage({id:`zcode.error.CLAUDE_UNKNOWN_COMMAND`},{command:n.command}):e.message}let i=OO(e);if(i)return t.formatMessage({id:i});let a=ktt(DO(e.code,e.message)??Btt(e.code,e.message)??e.code);return a?t.formatMessage({id:a}):Vtt(e.message)?t.formatMessage({id:`zcode.error.modelSuspiciousEmpty`}):e0t(e)?t.formatMessage({id:`zcode.error.ZCODE_RUNTIME_MODEL_UNAVAILABLE`}):e.code&&Z1t.has(e.code)?t.formatMessage({id:`zcode.error.${e.code}`}):e.message}();return typeof _trErrorMessage===`function`?_trErrorMessage(_inner):_inner}'

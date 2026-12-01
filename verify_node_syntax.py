@@ -11,8 +11,8 @@ def test_patched_js_syntax():
         base_offset = 8 + str_len
 
         renderer_assets = header["files"]["out"]["files"]["renderer"]["files"]["assets"]["files"]
-        intl_file = [k for k in renderer_assets.keys() if k.startswith("IntlProvider-")][0]
-        styles_file = [k for k in renderer_assets.keys() if k.startswith("styles-")][0]
+        intl_file = [k for k in renderer_assets.keys() if k.startswith("IntlProvider-") and k.endswith(".js")][0]
+        styles_file = [k for k in renderer_assets.keys() if k.startswith("styles-") and k.endswith(".js")][0]
 
         intl_node = renderer_assets[intl_file]
         styles_node = renderer_assets[styles_file]
